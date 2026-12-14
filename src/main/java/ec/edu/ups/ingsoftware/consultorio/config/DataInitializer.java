@@ -1,11 +1,17 @@
 package ec.edu.ups.ingsoftware.consultorio.config;
 
+import ec.edu.ups.ingsoftware.consultorio.model.HorarioMedico;
+import ec.edu.ups.ingsoftware.consultorio.model.Medico;
 import ec.edu.ups.ingsoftware.consultorio.model.ParametroSistema;
 import ec.edu.ups.ingsoftware.consultorio.model.RolUsuario;
 import ec.edu.ups.ingsoftware.consultorio.model.Usuario;
+import ec.edu.ups.ingsoftware.consultorio.model.repository.HorarioMedicoRepository;
+import ec.edu.ups.ingsoftware.consultorio.model.repository.MedicoRepository;
 import ec.edu.ups.ingsoftware.consultorio.model.repository.ParametroSistemaRepository;
 import ec.edu.ups.ingsoftware.consultorio.model.repository.UsuarioRepository;
 import ec.edu.ups.ingsoftware.consultorio.service.ParametroService;
+import java.time.DayOfWeek;
+import java.time.LocalTime;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -17,17 +23,23 @@ public class DataInitializer implements CommandLineRunner {
 
     private final UsuarioRepository usuarioRepository;
     private final ParametroSistemaRepository parametroRepository;
+    private final MedicoRepository medicoRepository;
+    private final HorarioMedicoRepository horarioRepository;
     private final PasswordEncoder passwordEncoder;
     private final boolean seedHabilitado;
 
     public DataInitializer(
             UsuarioRepository usuarioRepository,
             ParametroSistemaRepository parametroRepository,
+            MedicoRepository medicoRepository,
+            HorarioMedicoRepository horarioRepository,
             PasswordEncoder passwordEncoder,
             @Value("${consultorio.seed.habilitado:true}") boolean seedHabilitado
     ) {
         this.usuarioRepository = usuarioRepository;
         this.parametroRepository = parametroRepository;
+        this.medicoRepository = medicoRepository;
+        this.horarioRepository = horarioRepository;
         this.passwordEncoder = passwordEncoder;
         this.seedHabilitado = seedHabilitado;
     }
@@ -55,13 +67,15 @@ public class DataInitializer implements CommandLineRunner {
                 RolUsuario.RECEPCIONISTA
         );
 
-        crearUsuarioSiNoExiste(
+        Usuario medicoUsuario = crearUsuarioSiNoExiste(
                 "dr.ortiz",
                 "Dr. Mauricio Ortiz",
                 "mortiz@consultorio-ups.edu.ec",
                 "Medico2026*",
                 RolUsuario.MEDICO
         );
+
+        crearMedicoInicialSiNoExiste(medicoUsuario);
 
         crearParametroSiNoExiste(
                 ParametroService.CLAVE_DURACION_BLOQUE_MIN,
@@ -110,6 +124,35 @@ public class DataInitializer implements CommandLineRunner {
                         passwordEncoder.encode(clavePlana),
                         rol
                 )));
+    }
+
+    private void crearMedicoInicialSiNoExiste(Usuario medicoUsuario) {
+        Medico medico = medicoRepository.findByUsuarioIdUsuario(medicoUsuario.getIdUsuario())
+                .orElseGet(() -> {
+                    if (medicoRepository.existsByCodigoRegistroIgnoreCase("MSP-001")) {
+                        return null;
+                    }
+                    return medicoRepository.save(new Medico(
+                            medicoUsuario,
+                            "MSP-001",
+                            medicoUsuario.getNombreCompleto(),
+                            "Medicina General"
+                    ));
+                });
+
+        if (medico != null && horarioRepository.findByMedicoIdMedicoOrderByDiaSemanaAscHoraInicioAsc(medico.getIdMedico()).isEmpty()) {
+            for (DayOfWeek dia : new DayOfWeek[] {
+                DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY
+            }) {
+                horarioRepository.save(new HorarioMedico(
+                        medico,
+                        dia,
+                        LocalTime.of(8, 0),
+                        LocalTime.of(12, 0),
+                        30
+                ));
+            }
+        }
     }
 
     private void crearParametroSiNoExiste(
