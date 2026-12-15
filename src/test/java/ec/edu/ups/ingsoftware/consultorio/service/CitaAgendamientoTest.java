@@ -41,6 +41,7 @@ class CitaAgendamientoTest {
     private PacienteService pacienteService;
     private AgendaService agendaService;
     private AuditoriaService auditoriaService;
+    private ParametroService parametroService;
     private CitaService citaService;
 
     private Usuario recepcion;
@@ -55,6 +56,7 @@ class CitaAgendamientoTest {
         pacienteService = mock(PacienteService.class);
         agendaService = mock(AgendaService.class);
         auditoriaService = mock(AuditoriaService.class);
+        parametroService = mock(ParametroService.class);
         Clock relojFijo = Clock.fixed(Instant.parse("2026-12-15T13:00:00Z"), ZoneId.of("America/Guayaquil"));
 
         citaService = new CitaServiceImpl(
@@ -64,6 +66,7 @@ class CitaAgendamientoTest {
                 pacienteService,
                 agendaService,
                 auditoriaService,
+                parametroService,
                 relojFijo
         );
 

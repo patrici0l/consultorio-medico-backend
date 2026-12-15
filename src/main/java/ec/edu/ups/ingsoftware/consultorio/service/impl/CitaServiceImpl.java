@@ -2,7 +2,11 @@ package ec.edu.ups.ingsoftware.consultorio.service.impl;
 
 import ec.edu.ups.ingsoftware.consultorio.dto.BloqueDisponibilidadResponse;
 import ec.edu.ups.ingsoftware.consultorio.dto.BloqueHorarioResponse;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaAtencionRequest;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaCancelarRequest;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaConfirmarRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaCreacionRequest;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaReprogramarRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaResponse;
 import ec.edu.ups.ingsoftware.consultorio.dto.DisponibilidadResponse;
 import ec.edu.ups.ingsoftware.consultorio.exception.BusinessRuleException;
@@ -23,6 +27,7 @@ import ec.edu.ups.ingsoftware.consultorio.service.AgendaService;
 import ec.edu.ups.ingsoftware.consultorio.service.AuditoriaService;
 import ec.edu.ups.ingsoftware.consultorio.service.CitaService;
 import ec.edu.ups.ingsoftware.consultorio.service.PacienteService;
+import ec.edu.ups.ingsoftware.consultorio.service.ParametroService;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -42,6 +47,7 @@ public class CitaServiceImpl implements CitaService {
     private final PacienteService pacienteService;
     private final AgendaService agendaService;
     private final AuditoriaService auditoriaService;
+    private final ParametroService parametroService;
     private final Clock clock;
 
     public CitaServiceImpl(
@@ -51,6 +57,7 @@ public class CitaServiceImpl implements CitaService {
             PacienteService pacienteService,
             AgendaService agendaService,
             AuditoriaService auditoriaService,
+            ParametroService parametroService,
             Clock clock
     ) {
         this.citaRepository = citaRepository;
@@ -59,6 +66,7 @@ public class CitaServiceImpl implements CitaService {
         this.pacienteService = pacienteService;
         this.agendaService = agendaService;
         this.auditoriaService = auditoriaService;
+        this.parametroService = parametroService;
         this.clock = clock;
     }
 
@@ -169,6 +177,177 @@ public class CitaServiceImpl implements CitaService {
             }
         }
         return toResponse(cita);
+    }
+
+    @Override
+    @Transactional
+    public CitaResponse confirmarCita(Long idCita, CitaConfirmarRequest request, Usuario usuario) {
+        Cita cita = obtenerEntidadCita(idCita);
+        if (cita.getEstado() != EstadoCita.PENDIENTE) {
+            throw new BusinessRuleException(
+                    "Solo se pueden confirmar citas en estado PENDIENTE (estado actual: " + cita.getEstado() + ")",
+                    "estado");
+        }
+        String motivo = request.motivo().trim();
+        cita.confirmar(motivo, LocalDateTime.now(clock));
+        Cita actualizada = citaRepository.save(cita);
+        sincronizarRecordatorio(actualizada);
+
+        auditoriaService.registrarEvento(
+                actualizada.getIdCita(),
+                usuario,
+                "CONFIRMACION",
+                EstadoCita.PENDIENTE,
+                EstadoCita.CONFIRMADA,
+                motivo
+        );
+        return toResponse(actualizada);
+    }
+
+    @Override
+    @Transactional
+    public CitaResponse reprogramarCita(Long idCita, CitaReprogramarRequest request, Usuario usuario) {
+        Cita cita = obtenerEntidadCita(idCita);
+        validarEstadoModificable(cita, "reprogramar");
+        parametroService.validarAnticipacion(cita.getFecha(), cita.getHoraInicio());
+
+        LocalDateTime ahora = LocalDateTime.now(clock);
+        LocalDateTime nuevoInstante = LocalDateTime.of(request.nuevaFecha(), request.nuevaHoraInicio());
+        if (nuevoInstante.isBefore(ahora)) {
+            throw new BusinessRuleException("No se puede reprogramar una cita hacia una fecha u hora pasada", "nuevaFecha");
+        }
+
+        Long idMedico = cita.getMedico().getIdMedico();
+        medicoRepository.findByIdForUpdate(idMedico);
+
+        LocalTime nuevaHoraFin = validarBloqueYDisponibilidad(
+                idMedico,
+                request.nuevaFecha(),
+                request.nuevaHoraInicio(),
+                cita.getIdCita()
+        );
+
+        EstadoCita estadoActual = cita.getEstado();
+        String detalleAnterior = cita.getFecha() + " " + cita.getHoraInicio();
+        String motivo = request.motivo().trim();
+
+        cita.reprogramar(request.nuevaFecha(), request.nuevaHoraInicio(), nuevaHoraFin, motivo, ahora);
+        Cita actualizada = citaRepository.save(cita);
+        sincronizarRecordatorio(actualizada);
+
+        auditoriaService.registrarEvento(
+                actualizada.getIdCita(),
+                usuario,
+                "REPROGRAMACION",
+                estadoActual,
+                estadoActual,
+                motivo + " (" + detalleAnterior + " -> " + request.nuevaFecha() + " " + request.nuevaHoraInicio() + ")"
+        );
+        return toResponse(actualizada);
+    }
+
+    @Override
+    @Transactional
+    public CitaResponse cancelarCita(Long idCita, CitaCancelarRequest request, Usuario usuario) {
+        Cita cita = obtenerEntidadCita(idCita);
+        validarEstadoModificable(cita, "cancelar");
+        parametroService.validarAnticipacion(cita.getFecha(), cita.getHoraInicio());
+
+        EstadoCita estadoAnterior = cita.getEstado();
+        String motivo = request.motivo().trim();
+        cita.cancelar(motivo, LocalDateTime.now(clock));
+        Cita actualizada = citaRepository.save(cita);
+        sincronizarRecordatorio(actualizada);
+
+        auditoriaService.registrarEvento(
+                actualizada.getIdCita(),
+                usuario,
+                "CANCELACION",
+                estadoAnterior,
+                EstadoCita.CANCELADA,
+                motivo
+        );
+        return toResponse(actualizada);
+    }
+
+    @Override
+    @Transactional
+    public CitaResponse registrarAtencion(Long idCita, CitaAtencionRequest request, Usuario usuario) {
+        Cita cita = obtenerEntidadCita(idCita);
+        validarPermisoCierreMedico(cita, usuario);
+        validarEstadoParaCierreClinico(cita);
+
+        EstadoCita estadoFinal = request.estadoFinal();
+        if (estadoFinal != EstadoCita.ATENDIDA && estadoFinal != EstadoCita.NO_ASISTIO) {
+            throw new BusinessRuleException(
+                    "El cierre de atención solo admite los estados ATENDIDA o NO_ASISTIO",
+                    "estadoFinal");
+        }
+
+        EstadoCita estadoAnterior = cita.getEstado();
+        String observacion = request.observacion().trim();
+        LocalDateTime ahora = LocalDateTime.now(clock);
+
+        if (estadoFinal == EstadoCita.ATENDIDA) {
+            cita.marcarAtendida(observacion, ahora);
+        } else {
+            cita.marcarNoAsistio(observacion, ahora);
+        }
+
+        Cita actualizada = citaRepository.save(cita);
+        sincronizarRecordatorio(actualizada);
+
+        auditoriaService.registrarEvento(
+                actualizada.getIdCita(),
+                usuario,
+                "CIERRE_ATENCION",
+                estadoAnterior,
+                estadoFinal,
+                observacion
+        );
+        return toResponse(actualizada);
+    }
+
+    protected Cita obtenerEntidadCita(Long idCita) {
+        return citaRepository.findById(idCita)
+                .orElseThrow(() -> new ResourceNotFoundException("Cita no encontrada con id: " + idCita, "idCita"));
+    }
+
+    private void validarEstadoModificable(Cita cita, String operacion) {
+        if (cita.getEstado() != EstadoCita.PENDIENTE && cita.getEstado() != EstadoCita.CONFIRMADA) {
+            throw new BusinessRuleException(
+                    "No se puede " + operacion + " una cita en estado " + cita.getEstado(),
+                    "estado");
+        }
+    }
+
+    private void validarPermisoCierreMedico(Cita cita, Usuario usuario) {
+        if (usuario.getRol() == RolUsuario.ADMINISTRADOR) {
+            return;
+        }
+        if (usuario.getRol() != RolUsuario.MEDICO) {
+            throw new ForbiddenOperationException("Solo el médico asignado o un administrador puede cerrar la atención");
+        }
+        Usuario usuarioMedicoCita = cita.getMedico().getUsuario();
+        if (usuarioMedicoCita == null || !usuarioMedicoCita.getIdUsuario().equals(usuario.getIdUsuario())) {
+            throw new ForbiddenOperationException("No puede registrar atención sobre citas asignadas a otro médico");
+        }
+    }
+
+    private void validarEstadoParaCierreClinico(Cita cita) {
+        if (cita.getEstado() == EstadoCita.CONFIRMADA) {
+            return;
+        }
+        boolean permitirDesdePendiente = parametroService.obtenerValorBooleano(
+                ParametroService.CLAVE_PERMITIR_CIERRE_PENDIENTE,
+                true
+        );
+        if (cita.getEstado() == EstadoCita.PENDIENTE && permitirDesdePendiente) {
+            return;
+        }
+        throw new BusinessRuleException(
+                "No se puede cerrar atención para una cita en estado " + cita.getEstado(),
+                "estado");
     }
 
     protected LocalTime validarBloqueYDisponibilidad(
