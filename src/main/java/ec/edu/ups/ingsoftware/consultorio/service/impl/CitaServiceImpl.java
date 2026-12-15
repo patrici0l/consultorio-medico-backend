@@ -8,6 +8,7 @@ import ec.edu.ups.ingsoftware.consultorio.dto.CitaConfirmarRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaCreacionRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaReprogramarRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaResponse;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaResumenCedulaResponse;
 import ec.edu.ups.ingsoftware.consultorio.dto.DisponibilidadResponse;
 import ec.edu.ups.ingsoftware.consultorio.exception.BusinessRuleException;
 import ec.edu.ups.ingsoftware.consultorio.exception.ConflictException;
@@ -306,6 +307,50 @@ public class CitaServiceImpl implements CitaService {
                 observacion
         );
         return toResponse(actualizada);
+    }
+
+    @Override
+    @Transactional
+    public List<CitaResumenCedulaResponse> consultarCitasPorCedula(String cedula, Usuario usuarioSolicitante) {
+        Paciente paciente = pacienteService.obtenerEntidadPorCedula(cedula);
+        List<Cita> citas;
+        if (usuarioSolicitante.getRol() == RolUsuario.MEDICO) {
+            Medico medico = medicoRepository.findByUsuarioIdUsuario(usuarioSolicitante.getIdUsuario())
+                    .orElseThrow(() -> new ForbiddenOperationException(
+                            "El usuario médico no tiene un perfil profesional asociado"));
+            citas = citaRepository.findByPacienteCedulaAndMedicoIdMedicoOrderByFechaDescHoraInicioDesc(
+                    paciente.getCedula(),
+                    medico.getIdMedico()
+            );
+        } else {
+            citas = citaRepository.findByPacienteCedulaOrderByFechaDescHoraInicioDesc(paciente.getCedula());
+        }
+
+        boolean verObservacionClinica = usuarioSolicitante.getRol() == RolUsuario.ADMINISTRADOR
+                || usuarioSolicitante.getRol() == RolUsuario.MEDICO;
+
+        Long idCitaReferencia = citas.isEmpty() ? null : citas.get(0).getIdCita();
+        auditoriaService.registrarConsulta(
+                usuarioSolicitante,
+                paciente.getCedula(),
+                idCitaReferencia,
+                citas.size()
+        );
+
+        return citas.stream()
+                .map(c -> new CitaResumenCedulaResponse(
+                        c.getIdCita(),
+                        paciente.getCedula(),
+                        paciente.getNombresCompletos(),
+                        c.getFecha(),
+                        c.getHoraInicio(),
+                        c.getHoraFin(),
+                        c.getMedico().getNombresCompletos(),
+                        c.getMedico().getEspecialidad(),
+                        c.getEstado(),
+                        verObservacionClinica ? c.getObservacionAtencion() : null
+                ))
+                .toList();
     }
 
     protected Cita obtenerEntidadCita(Long idCita) {

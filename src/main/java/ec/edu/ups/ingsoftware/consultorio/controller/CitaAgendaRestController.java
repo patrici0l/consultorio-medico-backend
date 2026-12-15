@@ -7,6 +7,7 @@ import ec.edu.ups.ingsoftware.consultorio.dto.CitaConfirmarRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaCreacionRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaReprogramarRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaResponse;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaResumenCedulaResponse;
 import ec.edu.ups.ingsoftware.consultorio.dto.DisponibilidadResponse;
 import ec.edu.ups.ingsoftware.consultorio.model.RolUsuario;
 import ec.edu.ups.ingsoftware.consultorio.model.Usuario;
@@ -109,5 +110,15 @@ public class CitaAgendaRestController {
     ) {
         Usuario usuario = servicioAuth.verificarSesionYRol(token, RolUsuario.ADMINISTRADOR, RolUsuario.MEDICO);
         return ResponseEntity.ok(ResponseRest.okItem(servicioCitas.registrarAtencion(id, datos, usuario)));
+    }
+
+    @GetMapping("/paciente/{cedula}")
+    @Operation(summary = "Consultar citas de un paciente por cedula con auditoria")
+    public ResponseEntity<ResponseRest<CitaResumenCedulaResponse>> consultarPorCedula(
+            @RequestHeader(name = OpenApiConfig.SESSION_HEADER_NAME, required = false) String token,
+            @PathVariable String cedula
+    ) {
+        Usuario usuario = servicioAuth.verificarSesionActiva(token);
+        return ResponseEntity.ok(ResponseRest.ok(servicioCitas.consultarCitasPorCedula(cedula, usuario)));
     }
 }
