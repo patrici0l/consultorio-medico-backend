@@ -1,0 +1,255 @@
+package ec.edu.ups.ingsoftware.consultorio.service.impl;
+
+import ec.edu.ups.ingsoftware.consultorio.dto.BloqueDisponibilidadResponse;
+import ec.edu.ups.ingsoftware.consultorio.dto.BloqueHorarioResponse;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaCreacionRequest;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaResponse;
+import ec.edu.ups.ingsoftware.consultorio.dto.DisponibilidadResponse;
+import ec.edu.ups.ingsoftware.consultorio.exception.BusinessRuleException;
+import ec.edu.ups.ingsoftware.consultorio.exception.ConflictException;
+import ec.edu.ups.ingsoftware.consultorio.exception.ForbiddenOperationException;
+import ec.edu.ups.ingsoftware.consultorio.exception.ResourceNotFoundException;
+import ec.edu.ups.ingsoftware.consultorio.model.Cita;
+import ec.edu.ups.ingsoftware.consultorio.model.EstadoCita;
+import ec.edu.ups.ingsoftware.consultorio.model.Medico;
+import ec.edu.ups.ingsoftware.consultorio.model.Paciente;
+import ec.edu.ups.ingsoftware.consultorio.model.RecordatorioInterno;
+import ec.edu.ups.ingsoftware.consultorio.model.RolUsuario;
+import ec.edu.ups.ingsoftware.consultorio.model.Usuario;
+import ec.edu.ups.ingsoftware.consultorio.model.repository.CitaRepository;
+import ec.edu.ups.ingsoftware.consultorio.model.repository.MedicoRepository;
+import ec.edu.ups.ingsoftware.consultorio.model.repository.RecordatorioInternoRepository;
+import ec.edu.ups.ingsoftware.consultorio.service.AgendaService;
+import ec.edu.ups.ingsoftware.consultorio.service.AuditoriaService;
+import ec.edu.ups.ingsoftware.consultorio.service.CitaService;
+import ec.edu.ups.ingsoftware.consultorio.service.PacienteService;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional(readOnly = true)
+public class CitaServiceImpl implements CitaService {
+
+    private final CitaRepository citaRepository;
+    private final MedicoRepository medicoRepository;
+    private final RecordatorioInternoRepository recordatorioRepository;
+    private final PacienteService pacienteService;
+    private final AgendaService agendaService;
+    private final AuditoriaService auditoriaService;
+    private final Clock clock;
+
+    public CitaServiceImpl(
+            CitaRepository citaRepository,
+            MedicoRepository medicoRepository,
+            RecordatorioInternoRepository recordatorioRepository,
+            PacienteService pacienteService,
+            AgendaService agendaService,
+            AuditoriaService auditoriaService,
+            Clock clock
+    ) {
+        this.citaRepository = citaRepository;
+        this.medicoRepository = medicoRepository;
+        this.recordatorioRepository = recordatorioRepository;
+        this.pacienteService = pacienteService;
+        this.agendaService = agendaService;
+        this.auditoriaService = auditoriaService;
+        this.clock = clock;
+    }
+
+    @Override
+    public DisponibilidadResponse consultarDisponibilidad(Long idMedico, LocalDate fecha) {
+        if (fecha == null) {
+            throw new BusinessRuleException("La fecha para consultar disponibilidad es obligatoria", "fecha");
+        }
+        Medico medico = agendaService.obtenerEntidadMedicoPorId(idMedico);
+        List<BloqueHorarioResponse> autorizados = agendaService.obtenerBloquesAutorizados(idMedico, fecha);
+        List<Cita> citasActivas = citaRepository.findByMedicoIdMedicoAndFechaAndEstadoNotOrderByHoraInicioAsc(
+                idMedico,
+                fecha,
+                EstadoCita.CANCELADA
+        );
+
+        List<BloqueDisponibilidadResponse> bloques = new ArrayList<>();
+        int libres = 0;
+        int ocupados = 0;
+
+        for (BloqueHorarioResponse bloque : autorizados) {
+            boolean ocupado = hayCruceConLista(citasActivas, bloque.horaInicio(), bloque.horaFin(), null);
+            if (ocupado) {
+                ocupados++;
+                bloques.add(new BloqueDisponibilidadResponse(bloque.horaInicio(), bloque.horaFin(), false, "OCUPADO"));
+            } else {
+                libres++;
+                bloques.add(new BloqueDisponibilidadResponse(bloque.horaInicio(), bloque.horaFin(), true, "LIBRE"));
+            }
+        }
+
+        return new DisponibilidadResponse(
+                medico.getIdMedico(),
+                medico.getNombresCompletos(),
+                medico.getEspecialidad(),
+                fecha,
+                libres,
+                ocupados,
+                List.copyOf(bloques)
+        );
+    }
+
+    @Override
+    @Transactional
+    public CitaResponse crearCita(CitaCreacionRequest request, Usuario usuarioRegistro) {
+        LocalDateTime ahora = LocalDateTime.now(clock);
+        LocalDateTime instanteSolicitado = LocalDateTime.of(request.fecha(), request.horaInicio());
+        if (instanteSolicitado.isBefore(ahora)) {
+            throw new BusinessRuleException("No se puede agendar una cita en una fecha u hora pasada", "fecha");
+        }
+
+        Paciente paciente = pacienteService.obtenerEntidadPorId(request.idPaciente());
+        if (!paciente.isActivo()) {
+            throw new BusinessRuleException("El paciente seleccionado no se encuentra activo", "idPaciente");
+        }
+
+        Medico medico = medicoRepository.findByIdForUpdate(request.idMedico())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Médico no encontrado con id: " + request.idMedico(),
+                        "idMedico"));
+        if (!medico.isActivo()) {
+            throw new BusinessRuleException("El médico seleccionado no se encuentra activo", "idMedico");
+        }
+
+        LocalTime horaFin = validarBloqueYDisponibilidad(
+                medico.getIdMedico(),
+                request.fecha(),
+                request.horaInicio(),
+                null
+        );
+
+        Cita nuevaCita = new Cita(
+                paciente,
+                medico,
+                usuarioRegistro,
+                request.fecha(),
+                request.horaInicio(),
+                horaFin,
+                request.motivoConsulta().trim(),
+                ahora
+        );
+
+        Cita guardada = citaRepository.save(nuevaCita);
+        sincronizarRecordatorio(guardada);
+
+        auditoriaService.registrarEvento(
+                guardada.getIdCita(),
+                usuarioRegistro,
+                "CREACION",
+                null,
+                EstadoCita.PENDIENTE,
+                "Cita agendada: " + guardada.getMotivoConsulta()
+        );
+
+        return toResponse(guardada);
+    }
+
+    @Override
+    public CitaResponse obtenerPorId(Long idCita, Usuario usuarioSolicitante) {
+        Cita cita = citaRepository.findById(idCita)
+                .orElseThrow(() -> new ResourceNotFoundException("Cita no encontrada con id: " + idCita, "idCita"));
+
+        if (usuarioSolicitante.getRol() == RolUsuario.MEDICO) {
+            boolean esPropia = cita.getMedico().getUsuario() != null
+                    && cita.getMedico().getUsuario().getIdUsuario().equals(usuarioSolicitante.getIdUsuario());
+            if (!esPropia) {
+                throw new ForbiddenOperationException("Solo puede consultar citas asignadas a su agenda médica");
+            }
+        }
+        return toResponse(cita);
+    }
+
+    protected LocalTime validarBloqueYDisponibilidad(
+            Long idMedico,
+            LocalDate fecha,
+            LocalTime horaInicio,
+            Long idCitaExcluida
+    ) {
+        LocalTime horaFin = agendaService.calcularHoraFinBloqueAutorizado(idMedico, fecha, horaInicio)
+                .orElseThrow(() -> new BusinessRuleException(
+                        "La fecha y hora seleccionadas no corresponden a un bloque autorizado del médico",
+                        "horaInicio"));
+
+        List<Cita> citasActivas = citaRepository.findByMedicoIdMedicoAndFechaAndEstadoNotOrderByHoraInicioAsc(
+                idMedico,
+                fecha,
+                EstadoCita.CANCELADA
+        );
+
+        if (hayCruceConLista(citasActivas, horaInicio, horaFin, idCitaExcluida)) {
+            throw new ConflictException(
+                    "El médico ya tiene una cita asignada en el bloque [" + horaInicio + " - " + horaFin + "] el " + fecha,
+                    "horaInicio");
+        }
+        return horaFin;
+    }
+
+    private boolean hayCruceConLista(
+            List<Cita> citasActivas,
+            LocalTime inicio,
+            LocalTime fin,
+            Long idCitaExcluida
+    ) {
+        for (Cita existente : citasActivas) {
+            if (idCitaExcluida != null && idCitaExcluida.equals(existente.getIdCita())) {
+                continue;
+            }
+            if (existente.getHoraInicio().isBefore(fin) && inicio.isBefore(existente.getHoraFin())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    protected void sincronizarRecordatorio(Cita cita) {
+        String mensaje = "Recordatorio de cita para " + cita.getPaciente().getNombresCompletos()
+                + " con " + cita.getMedico().getNombresCompletos()
+                + " a las " + cita.getHoraInicio();
+
+        RecordatorioInterno recordatorio = recordatorioRepository.findByCitaIdCita(cita.getIdCita())
+                .orElseGet(() -> new RecordatorioInterno(cita, cita.getFecha(), mensaje));
+
+        if (cita.getEstado() == EstadoCita.CANCELADA
+                || cita.getEstado() == EstadoCita.ATENDIDA
+                || cita.getEstado() == EstadoCita.NO_ASISTIO) {
+            recordatorio.desactivarAviso();
+        } else {
+            recordatorio.actualizarPorReprogramacion(cita.getFecha(), mensaje);
+        }
+        recordatorioRepository.save(recordatorio);
+    }
+
+    protected CitaResponse toResponse(Cita cita) {
+        return new CitaResponse(
+                cita.getIdCita(),
+                cita.getPaciente().getIdPaciente(),
+                cita.getPaciente().getCedula(),
+                cita.getPaciente().getNombresCompletos(),
+                cita.getMedico().getIdMedico(),
+                cita.getMedico().getNombresCompletos(),
+                cita.getMedico().getEspecialidad(),
+                cita.getFecha(),
+                cita.getHoraInicio(),
+                cita.getHoraFin(),
+                cita.getEstado(),
+                cita.getMotivoConsulta(),
+                cita.getMotivoUltimoCambio(),
+                cita.getObservacionAtencion(),
+                cita.getUsuarioRegistro().getNombreUsuario(),
+                cita.getFechaCreacion(),
+                cita.getFechaActualizacion()
+        );
+    }
+}
