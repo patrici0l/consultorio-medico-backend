@@ -1,7 +1,11 @@
 package ec.edu.ups.ingsoftware.consultorio.controller;
 
 import ec.edu.ups.ingsoftware.consultorio.config.OpenApiConfig;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaAtencionRequest;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaCancelarRequest;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaConfirmarRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaCreacionRequest;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaReprogramarRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaResponse;
 import ec.edu.ups.ingsoftware.consultorio.dto.DisponibilidadResponse;
 import ec.edu.ups.ingsoftware.consultorio.model.RolUsuario;
@@ -61,5 +65,49 @@ public class CitaAgendaRestController {
         Usuario usuario = servicioAuth.verificarSesionYRol(token, RolUsuario.ADMINISTRADOR, RolUsuario.RECEPCIONISTA);
         CitaResponse creada = servicioCitas.crearCita(datos, usuario);
         return ResponseEntity.status(HttpStatus.CREATED).body(ResponseRest.okItem(creada));
+    }
+
+    @PatchMapping("/{id}/confirmar")
+    @Operation(summary = "Confirmar cita pendiente dejando motivo")
+    public ResponseEntity<ResponseRest<CitaResponse>> confirmar(
+            @RequestHeader(name = OpenApiConfig.SESSION_HEADER_NAME, required = false) String token,
+            @PathVariable Long id,
+            @Valid @RequestBody CitaConfirmarRequest datos
+    ) {
+        Usuario usuario = servicioAuth.verificarSesionYRol(token, RolUsuario.ADMINISTRADOR, RolUsuario.RECEPCIONISTA);
+        return ResponseEntity.ok(ResponseRest.okItem(servicioCitas.confirmarCita(id, datos, usuario)));
+    }
+
+    @PatchMapping("/{id}/reprogramar")
+    @Operation(summary = "Reprogramar cita hacia nuevo bloque libre")
+    public ResponseEntity<ResponseRest<CitaResponse>> reprogramar(
+            @RequestHeader(name = OpenApiConfig.SESSION_HEADER_NAME, required = false) String token,
+            @PathVariable Long id,
+            @Valid @RequestBody CitaReprogramarRequest datos
+    ) {
+        Usuario usuario = servicioAuth.verificarSesionYRol(token, RolUsuario.ADMINISTRADOR, RolUsuario.RECEPCIONISTA);
+        return ResponseEntity.ok(ResponseRest.okItem(servicioCitas.reprogramarCita(id, datos, usuario)));
+    }
+
+    @PatchMapping("/{id}/cancelar")
+    @Operation(summary = "Cancelar cita logicamente sin borrar historial")
+    public ResponseEntity<ResponseRest<CitaResponse>> cancelar(
+            @RequestHeader(name = OpenApiConfig.SESSION_HEADER_NAME, required = false) String token,
+            @PathVariable Long id,
+            @Valid @RequestBody CitaCancelarRequest datos
+    ) {
+        Usuario usuario = servicioAuth.verificarSesionYRol(token, RolUsuario.ADMINISTRADOR, RolUsuario.RECEPCIONISTA);
+        return ResponseEntity.ok(ResponseRest.okItem(servicioCitas.cancelarCita(id, datos, usuario)));
+    }
+
+    @PatchMapping("/{id}/atencion")
+    @Operation(summary = "Registrar cierre clinico como atendida o no asistio")
+    public ResponseEntity<ResponseRest<CitaResponse>> registrarAtencion(
+            @RequestHeader(name = OpenApiConfig.SESSION_HEADER_NAME, required = false) String token,
+            @PathVariable Long id,
+            @Valid @RequestBody CitaAtencionRequest datos
+    ) {
+        Usuario usuario = servicioAuth.verificarSesionYRol(token, RolUsuario.ADMINISTRADOR, RolUsuario.MEDICO);
+        return ResponseEntity.ok(ResponseRest.okItem(servicioCitas.registrarAtencion(id, datos, usuario)));
     }
 }
