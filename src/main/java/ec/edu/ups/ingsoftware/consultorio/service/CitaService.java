@@ -6,9 +6,11 @@ import ec.edu.ups.ingsoftware.consultorio.dto.CitaConfirmarRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaCreacionRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaReprogramarRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaResponse;
+import ec.edu.ups.ingsoftware.consultorio.dto.CitaResumenCedulaResponse;
 import ec.edu.ups.ingsoftware.consultorio.dto.DisponibilidadResponse;
 import ec.edu.ups.ingsoftware.consultorio.model.Usuario;
 import java.time.LocalDate;
+import java.util.List;
 
 public interface CitaService {
 
@@ -25,4 +27,6 @@ public interface CitaService {
     CitaResponse cancelarCita(Long idCita, CitaCancelarRequest request, Usuario usuario);
 
     CitaResponse registrarAtencion(Long idCita, CitaAtencionRequest request, Usuario usuario);
+
+    List<CitaResumenCedulaResponse> consultarCitasPorCedula(String cedula, Usuario usuarioSolicitante);
 }
