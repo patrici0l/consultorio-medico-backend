@@ -1,5 +1,6 @@
 package ec.edu.ups.ingsoftware.consultorio.dto;
 
+import ec.edu.ups.ingsoftware.consultorio.model.Cita;
 import ec.edu.ups.ingsoftware.consultorio.model.EstadoCita;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
@@ -59,4 +60,26 @@ public record CitaResponse(
         @Schema(description = "Fecha y hora de última actualización")
         LocalDateTime fechaActualizacion
 ) {
+
+    public static CitaResponse fromEntity(Cita cita) {
+        return new CitaResponse(
+                cita.getIdCita(),
+                cita.getPaciente().getIdPaciente(),
+                cita.getPaciente().getCedula(),
+                cita.getPaciente().getNombresCompletos(),
+                cita.getMedico().getIdMedico(),
+                cita.getMedico().getNombresCompletos(),
+                cita.getMedico().getEspecialidad(),
+                cita.getFecha(),
+                cita.getHoraInicio(),
+                cita.getHoraFin(),
+                cita.getEstado(),
+                cita.getMotivoConsulta(),
+                cita.getMotivoUltimoCambio(),
+                cita.getObservacionAtencion(),
+                cita.getUsuarioRegistro().getNombreUsuario(),
+                cita.getFechaCreacion(),
+                cita.getFechaActualizacion()
+        );
+    }
 }

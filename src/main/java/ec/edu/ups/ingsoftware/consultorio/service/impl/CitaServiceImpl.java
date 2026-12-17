@@ -1,5 +1,6 @@
 package ec.edu.ups.ingsoftware.consultorio.service.impl;
 
+import ec.edu.ups.ingsoftware.consultorio.dto.AgendaFiltradaResponse;
 import ec.edu.ups.ingsoftware.consultorio.dto.BloqueDisponibilidadResponse;
 import ec.edu.ups.ingsoftware.consultorio.dto.BloqueHorarioResponse;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaAtencionRequest;
@@ -310,6 +311,38 @@ public class CitaServiceImpl implements CitaService {
     }
 
     @Override
+    public AgendaFiltradaResponse buscarAgenda(
+            LocalDate fecha,
+            Long idMedico,
+            EstadoCita estado,
+            Usuario usuarioSolicitante
+    ) {
+        Long idMedicoEfectivo = resolverFiltroMedico(idMedico, usuarioSolicitante);
+        List<CitaResponse> citas = citaRepository.buscarAgendaFiltrada(fecha, idMedicoEfectivo, estado)
+                .stream()
+                .map(CitaResponse::fromEntity)
+                .toList();
+        return new AgendaFiltradaResponse(fecha, idMedicoEfectivo, estado, citas.size(), citas);
+    }
+
+    private Long resolverFiltroMedico(Long idMedico, Usuario usuarioSolicitante) {
+        if (usuarioSolicitante.getRol() == RolUsuario.MEDICO) {
+            Medico medico = medicoRepository.findByUsuarioIdUsuario(usuarioSolicitante.getIdUsuario())
+                    .orElseThrow(() -> new ForbiddenOperationException(
+                            "El usuario médico no tiene un perfil profesional asociado"));
+            if (idMedico != null && !idMedico.equals(medico.getIdMedico())) {
+                throw new ForbiddenOperationException(
+                        "Solo puede consultar la agenda correspondiente a su perfil médico");
+            }
+            return medico.getIdMedico();
+        }
+        if (idMedico != null) {
+            agendaService.obtenerEntidadMedicoPorId(idMedico);
+        }
+        return idMedico;
+    }
+
+    @Override
     @Transactional
     public List<CitaResumenCedulaResponse> consultarCitasPorCedula(String cedula, Usuario usuarioSolicitante) {
         Paciente paciente = pacienteService.obtenerEntidadPorCedula(cedula);
@@ -456,24 +489,6 @@ public class CitaServiceImpl implements CitaService {
     }
 
     protected CitaResponse toResponse(Cita cita) {
-        return new CitaResponse(
-                cita.getIdCita(),
-                cita.getPaciente().getIdPaciente(),
-                cita.getPaciente().getCedula(),
-                cita.getPaciente().getNombresCompletos(),
-                cita.getMedico().getIdMedico(),
-                cita.getMedico().getNombresCompletos(),
-                cita.getMedico().getEspecialidad(),
-                cita.getFecha(),
-                cita.getHoraInicio(),
-                cita.getHoraFin(),
-                cita.getEstado(),
-                cita.getMotivoConsulta(),
-                cita.getMotivoUltimoCambio(),
-                cita.getObservacionAtencion(),
-                cita.getUsuarioRegistro().getNombreUsuario(),
-                cita.getFechaCreacion(),
-                cita.getFechaActualizacion()
-        );
+        return CitaResponse.fromEntity(cita);
     }
 }

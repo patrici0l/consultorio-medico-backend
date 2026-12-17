@@ -27,6 +27,7 @@ public interface CitaRepository extends JpaRepository<Cita, Long> {
             SELECT c FROM Cita c
             JOIN FETCH c.paciente p
             JOIN FETCH c.medico m
+            JOIN FETCH c.usuarioRegistro u
             WHERE (:fecha IS NULL OR c.fecha = :fecha)
               AND (:idMedico IS NULL OR m.idMedico = :idMedico)
               AND (:estado IS NULL OR c.estado = :estado)
@@ -42,6 +43,7 @@ public interface CitaRepository extends JpaRepository<Cita, Long> {
             SELECT c FROM Cita c
             JOIN FETCH c.paciente p
             JOIN FETCH c.medico m
+            JOIN FETCH c.usuarioRegistro u
             WHERE c.fecha BETWEEN :fechaInicio AND :fechaFin
               AND (:idMedico IS NULL OR m.idMedico = :idMedico)
               AND (:estado IS NULL OR c.estado = :estado)
