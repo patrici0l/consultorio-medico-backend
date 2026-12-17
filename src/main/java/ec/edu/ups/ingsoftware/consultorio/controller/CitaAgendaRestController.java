@@ -1,6 +1,7 @@
 package ec.edu.ups.ingsoftware.consultorio.controller;
 
 import ec.edu.ups.ingsoftware.consultorio.config.OpenApiConfig;
+import ec.edu.ups.ingsoftware.consultorio.dto.AgendaFiltradaResponse;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaAtencionRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaCancelarRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaConfirmarRequest;
@@ -9,6 +10,7 @@ import ec.edu.ups.ingsoftware.consultorio.dto.CitaReprogramarRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaResponse;
 import ec.edu.ups.ingsoftware.consultorio.dto.CitaResumenCedulaResponse;
 import ec.edu.ups.ingsoftware.consultorio.dto.DisponibilidadResponse;
+import ec.edu.ups.ingsoftware.consultorio.model.EstadoCita;
 import ec.edu.ups.ingsoftware.consultorio.model.RolUsuario;
 import ec.edu.ups.ingsoftware.consultorio.model.Usuario;
 import ec.edu.ups.ingsoftware.consultorio.response.ResponseRest;
@@ -34,6 +36,18 @@ public class CitaAgendaRestController {
     public CitaAgendaRestController(CitaService servicioCitas, AuthService servicioAuth) {
         this.servicioCitas = servicioCitas;
         this.servicioAuth = servicioAuth;
+    }
+
+    @GetMapping
+    @Operation(summary = "Buscar citas en agenda por fecha, medico y estado")
+    public ResponseEntity<ResponseRest<AgendaFiltradaResponse>> buscarAgenda(
+            @RequestHeader(name = OpenApiConfig.SESSION_HEADER_NAME, required = false) String token,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
+            @RequestParam(required = false) Long idMedico,
+            @RequestParam(required = false) EstadoCita estado
+    ) {
+        Usuario usuario = servicioAuth.verificarSesionActiva(token);
+        return ResponseEntity.ok(ResponseRest.okItem(servicioCitas.buscarAgenda(fecha, idMedico, estado, usuario)));
     }
 
     @GetMapping("/disponibilidad")
