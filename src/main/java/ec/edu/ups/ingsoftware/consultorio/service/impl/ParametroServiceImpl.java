@@ -4,6 +4,7 @@ import ec.edu.ups.ingsoftware.consultorio.dto.ParametroActualizacionRequest;
 import ec.edu.ups.ingsoftware.consultorio.dto.ParametroResponse;
 import ec.edu.ups.ingsoftware.consultorio.exception.BusinessRuleException;
 import ec.edu.ups.ingsoftware.consultorio.exception.ResourceNotFoundException;
+import ec.edu.ups.ingsoftware.consultorio.model.EstadoCita;
 import ec.edu.ups.ingsoftware.consultorio.model.ParametroSistema;
 import ec.edu.ups.ingsoftware.consultorio.model.Usuario;
 import ec.edu.ups.ingsoftware.consultorio.model.repository.ParametroSistemaRepository;
@@ -13,7 +14,10 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -151,8 +155,34 @@ public class ParametroServiceImpl implements ParametroService {
                 }
                 yield valor.toLowerCase();
             }
+            case CLAVE_ESTADOS_RECORDATORIO -> normalizarEstadosRecordatorio(valor);
             default -> valor;
         };
+    }
+
+    private String normalizarEstadosRecordatorio(String valor) {
+        String[] partes = valor.split(",");
+        Set<String> estadosUnicos = new LinkedHashSet<>();
+        for (String parte : partes) {
+            String token = parte.trim().toUpperCase(Locale.ROOT);
+            if (token.isEmpty()) {
+                continue;
+            }
+            try {
+                EstadoCita estado = EstadoCita.valueOf(token);
+                estadosUnicos.add(estado.name());
+            } catch (IllegalArgumentException ex) {
+                throw new BusinessRuleException(
+                        "Estado de cita no válido en " + CLAVE_ESTADOS_RECORDATORIO + ": '" + token + "'",
+                        "valorParametro");
+            }
+        }
+        if (estadosUnicos.isEmpty()) {
+            throw new BusinessRuleException(
+                    "Debe especificar al menos un estado válido para " + CLAVE_ESTADOS_RECORDATORIO,
+                    "valorParametro");
+        }
+        return String.join(",", estadosUnicos);
     }
 
     private int parsearEntero(String valor) {

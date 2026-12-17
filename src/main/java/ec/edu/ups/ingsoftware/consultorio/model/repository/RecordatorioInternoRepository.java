@@ -17,6 +17,7 @@ public interface RecordatorioInternoRepository extends JpaRepository<Recordatori
             JOIN FETCH r.cita c
             JOIN FETCH c.paciente p
             JOIN FETCH c.medico m
+            LEFT JOIN FETCH r.usuarioRevisa ur
             WHERE r.fechaCitaObjetivo = :fechaObjetivo
               AND r.activo = true
             ORDER BY c.horaInicio ASC
