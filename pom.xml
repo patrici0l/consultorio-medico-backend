@@ -103,6 +103,9 @@
                     <includes>
                         <include>ec/edu/ups/ingsoftware/consultorio/**</include>
                     </includes>
+                    <excludes>
+                        <exclude>**/*$MockitoMock$*</exclude>
+                    </excludes>
                 </configuration>
                 <executions>
                     <execution>
