@@ -84,3 +84,18 @@ Con la aplicación en ejecución (`http://localhost:8080`):
 - **Swagger UI:** `http://localhost:8080/swagger-ui.html`
 - **Especificación JSON OpenAPI 3:** `http://localhost:8080/v3/api-docs`
 - **Consola H2 (solo perfil `dev`):** `http://localhost:8080/h2-console` (`JDBC URL: jdbc:h2:mem:consultoriodb`)
+
+---
+
+## 6. Catálogo de Endpoints REST (`RF-01` a `RF-12`)
+
+| Módulo | Rutas Principales | Requerimientos |
+| :--- | :--- | :---: |
+| **Diagnóstico** | `GET /api/v1/estado` | `RNF-04`, `RNF-05` |
+| **Autenticación y Usuarios** | `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/sesion`, `CRUD /api/v1/usuarios` | `RF-01`, `RNF-02` |
+| **Parámetros Operativos** | `GET /api/v1/parametros`, `PUT /api/v1/parametros/{clave}` | `Sección 3.4` |
+| **Pacientes** | `GET /api/v1/pacientes`, `GET /api/v1/pacientes/cedula/{cedula}`, `POST/PUT /api/v1/pacientes` | `RF-02` |
+| **Médicos y Horarios** | `GET/POST /api/v1/medicos`, `GET/POST /api/v1/medicos/{idMedico}/horarios`, `PUT /api/v1/medicos/horarios/{idHorario}` | `RF-03`, `DA-01` |
+| **Agenda, Citas y Cierre** | `GET /api/v1/citas`, `GET /api/v1/citas/disponibilidad`, `POST /api/v1/citas`, `PATCH /api/v1/citas/{id}/{confirmar\|reprogramar\|cancelar\|atencion}`, `GET /api/v1/citas/paciente/{cedula}` | `RF-04`..`RF-09`, `RNF-03` |
+| **Recordatorios y Reportes** | `GET /api/v1/recordatorios/dia-siguiente`, `PATCH /api/v1/recordatorios/{id}/revisar`, `GET /api/v1/reportes/citas` | `RF-10`, `RF-11`, `DA-04` |
+| **Bitácora Inmutable** | `GET /api/v1/bitacora`, `GET /api/v1/bitacora/citas/{idCita}` | `RF-12`, `DA-02` |
